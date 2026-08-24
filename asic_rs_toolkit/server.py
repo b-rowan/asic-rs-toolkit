@@ -344,43 +344,23 @@ class ToolkitState:
         return {"updated": len(records)}
 
     async def apply_to_ips(self, ips: list[str], action: str, payload: dict[str, Any]) -> dict[str, Any]:
-        results: list[dict[str, Any]] = []
-        for ip in ips:
-            record = await self._record_for_ip(ip)
-            if record.miner is None:
-                try:
-                    miner = await get_miner(record.ip)
-                    if miner is None:
-                        raise LookupError("No supported miner responded.")
-                except Exception as exc:
-                    async with self.lock:
-                        record.miner = None
-                        record.data = _current_data_for_offline_record(record.data)
-                        record.supports = {}
-                        record.error = str(exc)
-                    await self.store.save_miner(record)
-                    results.append({"ip": record.ip, "ok": False, "error": str(exc)})
-                    continue
-                async with self.lock:
-                    record.miner = miner
-                    record.data = _merge_partial_static_data(record.data, _miner_static_data(miner))
+        results = await asyncio.gather(
+            *(self._apply_to_ip(ip, action, payload) for ip in ips),
+        )
+        async with self.lock:
+            auto_clear = self.auto_clear_offline
+        if auto_clear:
+            await self._clear_offline_miners()
+        await self._notify_status()
+        return {"results": results}
 
+    async def _apply_to_ip(self, ip: str, action: str, payload: dict[str, Any]) -> dict[str, Any]:
+        record = await self._record_for_ip(ip)
+        if record.miner is None:
             try:
-                if not await revalidate_miner(record.miner):
-                    raise MinerOfflineError("Miner did not respond to revalidation.")
-                message = await apply_action(record.miner, action, payload)
-                data, supports = await collect_data(record.miner)
-                async with self.lock:
-                    data = _merge_partial_static_data(data, _static_data_from_data(record.data))
-                    record.data = data
-                    record.supports = supports
-                    record.error = None
-                    record.last_seen = time.time()
-                    point = summarize_history_point(data)
-                    record.history.append(point)
-                    trim_history(record.history)
-                await self._persist_record(record, point)
-                results.append({"ip": record.ip, "ok": True, "message": message})
+                miner = await get_miner(record.ip)
+                if miner is None:
+                    raise LookupError("No supported miner responded.")
             except Exception as exc:
                 async with self.lock:
                     record.miner = None
@@ -388,13 +368,35 @@ class ToolkitState:
                     record.supports = {}
                     record.error = str(exc)
                 await self.store.save_miner(record)
-                results.append({"ip": record.ip, "ok": False, "error": str(exc)})
-        async with self.lock:
-            auto_clear = self.auto_clear_offline
-        if auto_clear:
-            await self._clear_offline_miners()
-        await self._notify_status()
-        return {"results": results}
+                return {"ip": record.ip, "ok": False, "error": str(exc)}
+            async with self.lock:
+                record.miner = miner
+                record.data = _merge_partial_static_data(record.data, _miner_static_data(miner))
+
+        try:
+            if not await revalidate_miner(record.miner):
+                raise MinerOfflineError("Miner did not respond to revalidation.")
+            message = await apply_action(record.miner, action, payload)
+            data, supports = await collect_data(record.miner)
+            async with self.lock:
+                data = _merge_partial_static_data(data, _static_data_from_data(record.data))
+                record.data = data
+                record.supports = supports
+                record.error = None
+                record.last_seen = time.time()
+                point = summarize_history_point(data)
+                record.history.append(point)
+                trim_history(record.history)
+            await self._persist_record(record, point)
+            return {"ip": record.ip, "ok": True, "message": message}
+        except Exception as exc:
+            async with self.lock:
+                record.miner = None
+                record.data = _current_data_for_offline_record(record.data)
+                record.supports = {}
+                record.error = str(exc)
+            await self.store.save_miner(record)
+            return {"ip": record.ip, "ok": False, "error": str(exc)}
 
     async def ip_report_status(self) -> dict[str, Any]:
         async with self.lock:

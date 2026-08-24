@@ -689,3 +689,37 @@ class ToolkitScanTests(IsolatedAsyncioTestCase):
 
             self.assertTrue(status["data_update_running"])
             self.assertFalse(final_status["data_update_running"])
+
+    async def test_control_actions_run_fully_in_parallel_across_miners(self) -> None:
+        action_started: set[str] = set()
+        release_actions = asyncio.Event()
+
+        async def blocking_action(miner: FakeMiner, action: str, payload: dict) -> str:
+            self.assertEqual(action, "restart")
+            self.assertEqual(payload, {"username": "admin"})
+            action_started.add(miner.ip)
+            if len(action_started) == 3:
+                release_actions.set()
+            await release_actions.wait()
+            return "Restarted"
+
+        ips = ["10.0.0.3", "10.0.0.1", "10.0.0.2"]
+        with tempfile.TemporaryDirectory() as directory:
+            state = ToolkitState(ToolkitStore(Path(directory) / "toolkit.sqlite3"))
+            for ip in ips:
+                record = await state._record_for_ip(ip)
+                record.miner = FakeMiner(ip)
+
+            with (
+                patch("asic_rs_toolkit.server.revalidate_miner", return_value=True),
+                patch("asic_rs_toolkit.server.apply_action", blocking_action),
+                patch("asic_rs_toolkit.server.collect_data", fake_collect_data),
+            ):
+                results = await asyncio.wait_for(
+                    state.apply_to_ips(ips, "restart", {"username": "admin"}),
+                    timeout=1,
+                )
+
+        self.assertEqual(action_started, set(ips))
+        self.assertEqual([result["ip"] for result in results["results"]], ips)
+        self.assertTrue(all(result["ok"] for result in results["results"]))
