@@ -299,6 +299,7 @@ main {
   flex-direction: column;
   overflow: auto;
   padding: 32px 40px;
+  padding-bottom: calc(32px + var(--action-bar-clearance, 0px));
 }
 
 .topbar {
@@ -473,6 +474,7 @@ label,
 .page.active {
   display: block;
   min-height: 0;
+  flex-shrink: 0;
 }
 
 #miners.page.active {
@@ -1895,6 +1897,7 @@ td strong {
     min-height: 0;
     overflow: visible;
     padding: 20px;
+    padding-bottom: calc(20px + var(--action-bar-clearance, 0px));
   }
 
   .table-empty {

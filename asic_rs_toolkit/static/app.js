@@ -84,6 +84,17 @@ const actionGroups = [
 
 const $ = (id) => document.getElementById(id);
 
+const actionBars = [...document.querySelectorAll(".selection-bar")];
+function updateActionBarClearance() {
+  const clearance = Math.max(0, ...actionBars.map((bar) => (
+    bar.hidden ? 0 : bar.getBoundingClientRect().height + parseFloat(getComputedStyle(bar).bottom)
+  )));
+  document.querySelector("main").style.setProperty("--action-bar-clearance", `${clearance}px`);
+}
+const actionBarObserver = new ResizeObserver(updateActionBarClearance);
+actionBars.forEach((bar) => actionBarObserver.observe(bar));
+window.addEventListener("resize", updateActionBarClearance);
+
 window.addEventListener("error", (event) => {
   reportClientError({
     kind: "error",

@@ -6,7 +6,7 @@ dependencies = [
     "aiosqlite>=0.21",
     "fastapi>=0.116",
     "platformdirs>=4.3",
-    "pyasic-rs>=0.7.2",
+    "pyasic-rs>=0.8.9",
     "pydantic>=2.11",
     "pywebview[qt]>=6.2.1",
     "uvicorn[standard]>=0.35",
@@ -29,6 +29,3 @@ include = ["asic_rs_toolkit*"]
 
 [tool.setuptools.package-data]
 asic_rs_toolkit = ["static/*.html", "static/*.css", "static/*.js", "static/assets/*.svg", "static/assets/*.ico"]
-
-[tool.uv.sources]
-pyasic-rs = { git = "https://github.com/256foundation/asic-rs.git", rev = "refs/pull/316/head" }
